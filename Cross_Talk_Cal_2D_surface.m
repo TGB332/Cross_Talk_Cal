@@ -4,97 +4,10 @@ clc;
 warning off;
 format long;
 
-1;
-
-% Input variables
+% --- EDIT THESE VARIABLES ---
 reference_temp = 25;
 use_temp_source = "PCB";
-
-% Read csv function
-function D = read_csv(file_name)
-  fid = fopen(file_name,"r");
-
-  if fid < 0
-    error("Cannot open file: %s", file_name);
-  end
-
-  % Skip header line
-  header = fgetl(fid);
-
-  % Full format string covering all columns
-  fmt = "%s %s %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f";
-
-  raw = textscan(fid, fmt, "Delimiter", ",");
-  fclose(fid);
-
-  D.pressure = raw{3};
-  D.strain_TBL = raw{9};
-  D.strain_SWY = raw{10};
-  D.strain_DRG = raw{11};
-  D.temp_steel = raw{18};
-  D.temp_PCB   = raw{19};
-end
-
-% Fit polynomial function
-function [coeffs, best_order, best_R2] = fit_poly(X, Y)
-  best_R2 = -Inf;
-  best_order = 1;
-  coeffs = [];
-
-  for order = 1:3
-    p = polyfit(X, Y, order);
-    yhat = polyval(p, X);
-    SSres = sum((Y - yhat).^2);
-    SStot = sum((Y - mean(Y)).^2);
-
-    if SStot == 0
-      R2 = 1;
-    else
-      R2 = 1 - SSres / SStot;
-    end
-
-    if R2 > best_R2
-      best_R2 = R2;
-      best_order = order;
-      coeffs = p;
-      if R2 >= 0.999
-        break;
-      end
-    end
-  end
-end
-
-% Resample data function
-function resampled_data = resample(y, n_new)
-  y = y(:);
-  n_old = length(y);
-
-  x_old = linspace(0,1,n_old);
-  x_new = linspace(0,1,n_new);
-
-  resampled_data = interp1(x_old, y, x_new, 'linear');
-  resampled_data = resampled_data(:);
-end
-
-% Fit 2D surface function
-function [model_str, coeffs, R2] = fit_2D_surface(x, y, z, var1, var2)
-  % Design matrix up to quadratic terms
-  Xmat = [ones(size(x)), x, y, x.^2, x.*y, y.^2];
-  coeffs = Xmat \ z;
-
-  % Predictions
-  zhat = Xmat * coeffs;
-
-  % R²
-  ss_res = sum((z - zhat).^2);
-  ss_tot = sum((z - mean(z)).^2);
-  R2 = 1 - ss_res/ss_tot;
-
-  % Readable string (12 decimals, decimal format)
-  model_str = sprintf("%.60f + %.60f * strain_%s_bits + %.60f * strain_%s_bits + %.60f * pow((strain_%s_bits), 2) + %.60f * strain_%s_bits * strain_%s_bits + %.60f * pow((strain_%s_bits), 2)", ...
-  coeffs(1), coeffs(2), var1, coeffs(3), var2, ...
-  coeffs(4), var1, coeffs(5), var1, var2, coeffs(6), var2);
-end
+% --- DO NOT EDIT BELOW HERE ---
 
 channels = {"TBL", "SWY", "DRG"};
 
