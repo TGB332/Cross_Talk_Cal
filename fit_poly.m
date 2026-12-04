@@ -1,4 +1,4 @@
-function [coeffs, best_order, best_R2] = fit_poly_delta(X, Y)
+function [coeffs, best_order, best_R2] = fit_poly(X, Y)
   best_R2 = -Inf;
   best_order = 1;
   coeffs = [];
