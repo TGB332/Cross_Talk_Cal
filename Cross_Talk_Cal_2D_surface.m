@@ -194,91 +194,58 @@ for i = 1:length(channels)
   end
 end
 
-% --- Load all three files ---
-TBL_T = data_resampled_TC.TBL(1).strain_TBL;
-Sway_T = data_resampled_TC.TBL(1).strain_SWY;
-Drag_T = data_resampled_TC.TBL(1).strain_DRG;
+% --- Generate cross talk calibrations ---
+% For each target channel, the correction is fitted from the two files where
+% the target is NOT the loaded channel, as a function of the other two channels.
+crosstalk = struct();
 
-TBL_S = data_resampled_TC.SWY(1).strain_TBL;
-Sway_S = data_resampled_TC.SWY(1).strain_SWY;
-Drag_S = data_resampled_TC.SWY(1).strain_DRG;
+for c = 1:length(channels)
+  tgt = channels{c};
+  others = channels(~strcmp(channels, tgt));   % keeps TBL, SWY, DRG order
+  var1 = others{1};
+  var2 = others{2};
 
-TBL_D = data_resampled_TC.DRG(1).strain_TBL;
-Sway_D = data_resampled_TC.DRG(1).strain_SWY;
-Drag_D = data_resampled_TC.DRG(1).strain_DRG;
+  dz = [];
+  x = [];
+  y = [];
 
-% --- Build correction models ---
-% TBL
-dT_S = TBL_S - TBL_S(1);
-dT_D = TBL_D - TBL_D(1);
-dT = [dT_S; dT_D];
-Xs = [Sway_S; Sway_D];
-Ys = [Drag_S; Drag_D];
-[f_TBL_str, f_TBL_coeffs, R2_TBL] = fit_2D_surface(Xs, Ys, dT, "SWY", "DRG");
-f_TBL_str = strrep(f_TBL_str, "+ -", "- ");
+  for k = 1:length(others)
+    src = others{k};                           % file where 'src' is loaded
+    R = data_resampled_TC.(src)(1);
 
-% SWY
-dS_T = Sway_T - Sway_T(1);
-dS_D = Sway_D - Sway_D(1);
-dS = [dS_T; dS_D];
-Xt = [TBL_T; TBL_D];
-Yt = [Drag_T; Drag_D];
-[f_SWY_str, f_SWY_coeffs, R2_SWY] = fit_2D_surface(Xt, Yt, dS, "TBL", "DRG");
-f_SWY_str = strrep(f_SWY_str, "+ -", "- ");
+    strain_tgt = R.(["strain_", tgt]);
+    dz = [dz; strain_tgt - strain_tgt(1)];
+    x  = [x;  R.(["strain_", var1])];
+    y  = [y;  R.(["strain_", var2])];
+  end
 
-% DRG
-dD_T = Drag_T - Drag_T(1);
-dD_S = Drag_S - Drag_S(1);
-dD = [dD_T; dD_S];
-Xt2 = [TBL_T; TBL_S];
-Yt2 = [Sway_T; Sway_S];
-[f_DRG_str, f_DRG_coeffs, R2_DRG] = fit_2D_surface(Xt2, Yt2, dD, "TBL", "SWY");
-f_DRG_str = strrep(f_DRG_str, "+ -", "- ");
+  [coeffs, R2] = fit_2D_surface(x, y, dz);
 
-% Display cross talk calibrations
-printf("CROSS TALK CALIBRATIONS\n");
-printf("Corrected TBL = strain_TBL_bits - (%s)   (R²=%.4f)\n\n", f_TBL_str, R2_TBL);
-printf("Corrected SWY = strain_SWY_bits - (%s)   (R²=%.4f)\n\n", f_SWY_str, R2_SWY);
-printf("Corrected DRG = strain_DRG_bits - (%s)   (R²=%.4f)\n\n", f_DRG_str, R2_DRG);
+  crosstalk.(tgt).vars = {var1, var2};
+  crosstalk.(tgt).x = x;
+  crosstalk.(tgt).y = y;
+  crosstalk.(tgt).dz = dz;
+  crosstalk.(tgt).coeffs = coeffs;
+  crosstalk.(tgt).R2 = R2;
+end
 
 % Plot cross talk graphs
 figure();
+plot_colors = {"b.", "r.", "g."};
 
-% TBL correction surface
-subplot(1,3,1); hold on;
-scatter3(Xs, Ys, dT, "b.");
-[Xgrid, Ygrid] = meshgrid(linspace(min(Xs), max(Xs), 30), ...
-linspace(min(Ys), max(Ys), 30));
-Zgrid = f_TBL_coeffs(1) + f_TBL_coeffs(2)*Xgrid + f_TBL_coeffs(3)*Ygrid + ...
-f_TBL_coeffs(4)*Xgrid.^2 + f_TBL_coeffs(5)*Xgrid.*Ygrid + ...
-f_TBL_coeffs(6)*Ygrid.^2;
-mesh(Xgrid, Ygrid, Zgrid, "EdgeColor","k","FaceAlpha",0.3);
-xlabel("SWY"); ylabel("DRG"); zlabel("ΔTBL");
-title("ΔTBL = f(SWY,DRG)");
+for c = 1:length(channels)
+  tgt = channels{c};
+  CT = crosstalk.(tgt);
 
-% SWY correction surface
-subplot(1,3,2); hold on;
-scatter3(Xt, Yt, dS, "r.");
-[Xgrid, Ygrid] = meshgrid(linspace(min(Xt), max(Xt), 30), ...
-linspace(min(Yt), max(Yt), 30));
-Zgrid = f_SWY_coeffs(1) + f_SWY_coeffs(2)*Xgrid + f_SWY_coeffs(3)*Ygrid + ...
-f_SWY_coeffs(4)*Xgrid.^2 + f_SWY_coeffs(5)*Xgrid.*Ygrid + ...
-f_SWY_coeffs(6)*Ygrid.^2;
-mesh(Xgrid, Ygrid, Zgrid, "EdgeColor","k","FaceAlpha",0.3);
-xlabel("TBL"); ylabel("DRG"); zlabel("ΔSWY");
-title("ΔSWY = f(TBL,DRG)");
-
-% DRG correction surface
-subplot(1,3,3); hold on;
-scatter3(Xt2, Yt2, dD, "g.");
-[Xgrid, Ygrid] = meshgrid(linspace(min(Xt2), max(Xt2), 30), ...
-linspace(min(Yt2), max(Yt2), 30));
-Zgrid = f_DRG_coeffs(1) + f_DRG_coeffs(2)*Xgrid + f_DRG_coeffs(3)*Ygrid + ...
-f_DRG_coeffs(4)*Xgrid.^2 + f_DRG_coeffs(5)*Xgrid.*Ygrid + ...
-f_DRG_coeffs(6)*Ygrid.^2;
-mesh(Xgrid, Ygrid, Zgrid, "EdgeColor","k","FaceAlpha",0.3);
-xlabel("TBL"); ylabel("SWY"); zlabel("ΔDRG");
-title("ΔDRG = f(TBL,SWY)");
+  subplot(1,3,c); hold on;
+  scatter3(CT.x, CT.y, CT.dz, plot_colors{c});
+  [Xgrid, Ygrid] = meshgrid(linspace(min(CT.x), max(CT.x), 30), ...
+                            linspace(min(CT.y), max(CT.y), 30));
+  Zgrid = eval_2D_surface(CT.coeffs, Xgrid, Ygrid);
+  mesh(Xgrid, Ygrid, Zgrid, "EdgeColor","k","FaceAlpha",0.3);
+  xlabel(CT.vars{1}); ylabel(CT.vars{2}); zlabel(["Δ", tgt]);
+  title(sprintf("Δ%s = f(%s,%s)", tgt, CT.vars{1}, CT.vars{2}));
+end
 
 % Load calibration
 mechanical = struct();
@@ -313,6 +280,21 @@ for c = 1:length(channels)
   ylabel('Force (kg)');
   legend('Location','best');
   hold off;
+end
+
+% --- Format cross talk calibrations for output ---
+for c = 1:length(channels)
+  tgt = channels{c};
+  CT = crosstalk.(tgt);
+  crosstalk.(tgt).str = surface_to_string(CT.coeffs, CT.vars{1}, CT.vars{2}, 60);
+end
+
+% Display cross talk calibrations
+printf("CROSS TALK CALIBRATIONS\n");
+for c = 1:length(channels)
+  tgt = channels{c};
+  printf("Corrected %s = strain_%s_bits - (%s)   (R²=%.4f)\n\n", ...
+         tgt, tgt, crosstalk.(tgt).str, crosstalk.(tgt).R2);
 end
 
 % Display mechanical calibration functions
@@ -405,13 +387,7 @@ for c = 1:length(channels)
   degs = order:-1:0;
   terms = cell(1, numel(p));
 
-  if ch == "TBL"
-    cross_talk_string = f_TBL_str;
-  elseif ch == "SWY"
-    cross_talk_string = f_SWY_str;
-  else
-    cross_talk_string = f_DRG_str;
-  endif
+  cross_talk_string = crosstalk.(ch).str;
 
   for i = 1:numel(p)
     c = p(i);
@@ -435,8 +411,8 @@ end
 
 % Commented-out to remove individual cross talk equations from being written to txt file
 %fprintf(fid, "\nCROSS TALK CALIBRATIONS\n");
-%fprintf(fid, "CORRECTED TBL = strain_TBL_bits - (%s)\n\n", f_TBL_str);
-%fprintf(fid, "CORRECTED SWY = strain_SWY_bits - (%s)\n\n", f_SWY_str);
-%fprintf(fid, "CORRECTED DRG = strain_DRG_bits - (%s)\n\n", f_DRG_str);
+%for c = 1:length(channels)
+%  fprintf(fid, "CORRECTED %s = strain_%s_bits - (%s)\n\n", channels{c}, channels{c}, crosstalk.(channels{c}).str);
+%end
 
 fclose(fid);
